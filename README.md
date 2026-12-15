@@ -1,8 +1,25 @@
 # rawseal
 
-A crash-safe, append-only archive for raw event streams on a single POSIX machine.
+[![PyPI](https://img.shields.io/pypi/v/rawseal)](https://pypi.org/project/rawseal/)
+[![Python](https://img.shields.io/pypi/pyversions/rawseal)](https://pypi.org/project/rawseal/)
+[![CI](https://github.com/javadzareei/rawseal/actions/workflows/ci.yml/badge.svg)](https://github.com/javadzareei/rawseal/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/javadzareei/rawseal/blob/main/LICENSE)
 
-Writers append compact JSON Lines to hourly files per `(stream, key)` with block-allocated monotonic sequence numbers (`seq`) and non-decreasing UTC receive times (`t`). A durable flush horizon (`state/flushed.json`) lets live consumers tail committed events safely. Completed hours are sealed once into Zstandard (`.jsonl.zst`) archives with verify-by-decompression integrity checks, optional POSIX ownership handoff, and hash-chained daily manifests.
+**Record raw event streams on one machine. If the process or the power dies, you lose nothing that was flushed, and you can prove the archive is intact.**
+
+Market data, telemetry and sensor feeds are only worth keeping if every line is there and unchanged. `rawseal` appends JSON lines with strictly increasing sequence numbers, cuts off a half-written line after a crash, seals finished hours into Zstandard files that are checked by decompressing them, and links each day's manifest to the one before it by hash. One command tells you whether anything is missing or was changed. Here it is after one bit was flipped in one sealed file:
+
+```console
+$ rawseal verify --store "$DEMO_DIR" --strict
+checksums: failed (1 manifest day(s)); completeness: complete
+error: hash mismatch raw/telemetry/sensor-a/2026-01-15/01.jsonl.zst
+```
+
+It exits with status 1. On an intact store it prints `checksums: ok` and exits 0.
+
+Linux and macOS, Python 3.11+, one dependency (`zstandard`): `pip install rawseal`.
+
+A longer description: writers append compact JSON Lines to hourly files per `(stream, key)` with block-allocated monotonic sequence numbers (`seq`) and non-decreasing UTC receive times (`t`). A durable flush horizon (`state/flushed.json`) lets live consumers tail committed events safely. Completed hours are sealed once into Zstandard (`.jsonl.zst`) archives with verify-by-decompression integrity checks, optional POSIX ownership handoff, and hash-chained daily manifests.
 
 > **Platform requirement:** `rawseal` relies on POSIX file semantics (`fcntl.flock`, `os.fsync` on directories, atomic `os.replace`/`os.link`, `os.pread`, `O_NOFOLLOW`, and POSIX permissions/ownership) and targets **Linux and macOS**. Windows and other non-POSIX platforms are not supported: `fcntl` is unavailable there, so importing `rawseal` fails immediately (`ModuleNotFoundError`) rather than running without store locks.
 
@@ -175,7 +192,7 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
   outside the final chain. `manifest --strict` refuses incomplete data before publication.
   Manifests and sidecars are created exclusively. If a final manifest is missing its digest,
   rerun the build with the original settings to reverify the snapshot before restoring the digest.
-- **Out of scope for 0.1.0**: off-host replication, SSH transfer gates, disk-pressure pruning, retention policies, and downstream rebuild/feature pipelines (see [ROADMAP.md](ROADMAP.md)).
+- **Out of scope for 0.1.x**: off-host replication, SSH transfer gates, disk-pressure pruning, retention policies, and downstream rebuild/feature pipelines (see [ROADMAP.md](https://github.com/javadzareei/rawseal/blob/main/ROADMAP.md)).
 
 ## Troubleshooting
 
@@ -198,15 +215,24 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
   rename or replace stream directories. Give the writer only the directory access it needs.
   The sealer sets sticky permissions on stream, key, and day directories and checks the
   requested UID and GID. Verify permissions with the actual service accounts.
-- `rawseal` makes no network connections. Note that The default decompressor allows large Zstandard frames, and high-level readers (`iter_events`, `TailReader`, `seal_file`, `build_manifest`, and CLI commands) do not expose a `max_window_size` parameter in 0.1.0 (tracked in [ROADMAP.md](ROADMAP.md)). Process untrusted `.jsonl.zst` archives only in an isolated, memory-limited environment (or pre-validate frames directly with `rawseal.zst.decompressor(max_window_size=...)`).
-- See [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
+- `rawseal` makes no network connections. The default decompressor allows large Zstandard frames, and high-level readers (`iter_events`, `TailReader`, `seal_file`, `build_manifest`, and CLI commands) do not expose a `max_window_size` parameter in 0.1.x (tracked in [ROADMAP.md](https://github.com/javadzareei/rawseal/blob/main/ROADMAP.md)). Process untrusted `.jsonl.zst` archives only in an isolated, memory-limited environment (or pre-validate frames directly with `rawseal.zst.decompressor(max_window_size=...)`).
+- See [SECURITY.md](https://github.com/javadzareei/rawseal/blob/main/SECURITY.md) for reporting vulnerabilities.
 
 ## Documentation
 
-- [Architecture and durability invariants](docs/DESIGN.md)
-- [Roadmap and good first issues](ROADMAP.md)
-- [Contributing guidelines](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
+- [Architecture and durability invariants](https://github.com/javadzareei/rawseal/blob/main/docs/DESIGN.md)
+- [Roadmap and good first issues](https://github.com/javadzareei/rawseal/blob/main/ROADMAP.md)
+- [Contributing guidelines](https://github.com/javadzareei/rawseal/blob/main/CONTRIBUTING.md)
+- [Security policy](https://github.com/javadzareei/rawseal/blob/main/SECURITY.md)
+
+## Related tools
+
+- [overfit-audit](https://github.com/javadzareei/overfit-audit): how much of your best backtest is luck.
+- [vintagelog](https://github.com/javadzareei/vintagelog): point-in-time store for external data, so a backtest only sees what was known at the time.
+
+## Contributing
+
+See the [good first issues](https://github.com/javadzareei/rawseal/labels/good%20first%20issue) and [CONTRIBUTING.md](https://github.com/javadzareei/rawseal/blob/main/CONTRIBUTING.md).
 
 ## AI use
 
@@ -214,4 +240,4 @@ AI coding agents helped write this software. People and other AI reviewers revie
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/javadzareei/rawseal/blob/main/LICENSE).
