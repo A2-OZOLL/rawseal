@@ -34,6 +34,11 @@ dev = [
     "ruff>=0.6",
 ]
 
+[project.urls]
+Homepage = "https://github.com/javadzareei/rawseal"
+Repository = "https://github.com/javadzareei/rawseal"
+Issues = "https://github.com/javadzareei/rawseal/issues"
+Changelog = "https://github.com/javadzareei/rawseal/blob/main/CHANGELOG.md"
 
 [project.scripts]
 rawseal = "rawseal.cli:main"
