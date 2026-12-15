@@ -482,7 +482,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.5,
         help="Seconds to sleep between idle polls when --follow is set (default: 0.5)",
     )
-    p_tail.add_argument("--limit", type=int, help="Stop after emitting N events")
+    p_tail.add_argument(
+        "--limit",
+        type=int,
+        help="Emit the first N matching events from --start (the beginning by default), not the last N",
+    )
     p_tail.set_defaults(func=_cmd_tail)
 
     for command in (p_seal, p_man, p_cat, p_tail):

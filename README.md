@@ -134,7 +134,7 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
 | `rawseal manifest` | Build or list hash-chained daily manifests | `--store`, `--raw-dir`, `--manifest-dir`, `--day YYYY-MM-DD`, `--list`, `--dry-run`, `--provisional`, `--strict`, `--max-record-bytes`, `--stream`, `--required-stream`, `--restart-stream`, `--restart-event`, `--json` |
 | `rawseal verify` | Verify manifest hash chain and re-hash sealed files | `--store`, `--raw-dir`, `--manifest-dir`, `--day`, `--chain-only`, `--strict`, `--allow-empty`, `--json` |
 | `rawseal cat` | Stream events in exact global `seq` order as JSONL | `--store`, `--raw-dir`, `--day`, `--start`, `--end`, `--stream`, `--key`, `--limit`, `--max-record-bytes` |
-| `rawseal tail` | Tail durable events up to `state/flushed.json` as JSONL | `--store`, `--raw-dir`, `--state-dir`, `--start`, `--stream`, `--key`, `--max-events`, `--follow`, `--poll-interval`, `--limit`, `--max-record-bytes` |
+| `rawseal tail` | Tail durable events up to `state/flushed.json` as JSONL; `--limit N` emits the first N matching events from `--start` (the beginning by default), not the last N | `--store`, `--raw-dir`, `--state-dir`, `--start`, `--stream`, `--key`, `--max-events`, `--follow`, `--poll-interval`, `--limit`, `--max-record-bytes` |
 
 `--start` and `--end` accept integer UTC epoch milliseconds, `YYYY-MM-DD`, or ISO-8601 UTC strings (for example `2026-01-15T01:00:00Z`).
 
