@@ -23,6 +23,13 @@ A longer description: writers append compact JSON Lines to hourly files per `(st
 
 > **Platform requirement:** `rawseal` relies on POSIX file semantics (`fcntl.flock`, `os.fsync` on directories, atomic `os.replace`/`os.link`, `os.pread`, `O_NOFOLLOW`, and POSIX permissions/ownership) and targets **Linux and macOS**. Windows and other non-POSIX platforms are not supported: `fcntl` is unavailable there, so importing `rawseal` fails immediately (`ModuleNotFoundError`) rather than running without store locks.
 
+## Start here: two first contributions
+
+- **Docs only:** [#8 · Correct one filename in the README](https://github.com/javadzareei/rawseal/issues/8). No Python setup required.
+- **Python + one test:** [#19 · Make the oldest-pending-hour check explicit](https://github.com/javadzareei/rawseal/issues/19). The issue lists the code, expected behavior, and test command.
+
+Leave a comment on the issue before starting so two people don't work on the same change. See [CONTRIBUTING.md](https://github.com/javadzareei/rawseal/blob/main/CONTRIBUTING.md) for setup, and [try the low-volume demo](https://github.com/javadzareei/rawseal/blob/main/docs/low-volume-demo.md) to see what the tool catches.
+
 ## Features
 
 - **Crash-safe append-only writer (`RawWriter`)**: single-instance `fcntl.flock` (`state/writer.lock`), closed-writer guards, serialized `flush()`/`flush_async()`, buffered `O_APPEND` writes with `fsync`, automatic partial-line truncation on restart, and strict non-decreasing receive timestamps.
@@ -237,7 +244,7 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
 
 ## Contributing
 
-See the [good first issues](https://github.com/javadzareei/rawseal/labels/good%20first%20issue) and [CONTRIBUTING.md](https://github.com/javadzareei/rawseal/blob/main/CONTRIBUTING.md).
+Start with the [two picked issues](https://github.com/javadzareei/rawseal#start-here-two-first-contributions), or read the [contributing guide](https://github.com/javadzareei/rawseal/blob/main/CONTRIBUTING.md) before proposing a change.
 
 ## AI use
 
