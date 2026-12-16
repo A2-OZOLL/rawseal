@@ -45,3 +45,14 @@ def test_day_and_hour_str_are_exact_at_day_boundaries() -> None:
     assert day_str(start - 1) == "2026-12-15"
     assert hour_str(start - 1) == "23"
     assert parse_time_ms("2026-12-16") == start
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1970-01-01T00:00:00.001500Z", 2),
+        ("1969-12-31T23:59:59.998500Z", -2),
+    ],
+)
+def test_parse_time_ms_half_millisecond_ties_round_to_even(value: str, expected: int) -> None:
+    """Half-millisecond ties round to the even millisecond on both sides of the epoch."""
+    assert parse_time_ms(value) == expected
