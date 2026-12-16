@@ -181,7 +181,6 @@ def seal_file(
     meta_path = fid.seal_meta_path(raw_dir)
     cpu0 = time.process_time()
     wall0 = time.perf_counter()
-    size = os.path.getsize(closed)
     tmp_fd, tmp_name = tempfile.mkstemp(prefix=f"{sealed.name}.", suffix=".tmp", dir=sealed.parent)
     tmp = Path(tmp_name)
     moved_tmp = False
@@ -195,6 +194,7 @@ def seal_file(
         last_seq: int | None = None
         last_t: int | None = None
         with open(closed, "rb") as src, os.fdopen(tmp_fd, "wb") as dst:
+            size = os.fstat(src.fileno()).st_size
             with seal_compressor(level, window_log).stream_writer(
                 dst, size=size, closefd=False
             ) as writer:
