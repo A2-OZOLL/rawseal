@@ -122,7 +122,7 @@ assert [e.seq for e in events] == [e.seq for e in all_events]
     flushed.json         # {"seq": ..., "t": ...} durable flush horizon for TailReader
   raw/
     .sealer.lock         # exclusive flock held by the single active seal_pending() pass
-    .day-publication.lock  # serializes final publication with the creation of hour files
+    .YYYY-MM-DD.publication.lock  # serializes final publication with the creation of hour files
     .YYYY-MM-DD.finalized # durable fence against creating new files for that day
     {stream}/{key}/{YYYY-MM-DD}/
       {HH}.jsonl.part    # open UTC hour: uncompressed, append-only
