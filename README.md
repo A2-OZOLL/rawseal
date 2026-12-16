@@ -149,7 +149,7 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
 |---|---|---|
 | `rawseal seal` | Compress and verify closed `.jsonl` hour files | `--store`, `--raw-dir`, `--level` (default `19`), `--window-log` (default `27`), `--stream`, `--max-files`, `--owner-user`, `--owner-group`, `--max-record-bytes`, `--json` |
 | `rawseal manifest` | Build or list hash-chained daily manifests | `--store`, `--raw-dir`, `--manifest-dir`, `--day YYYY-MM-DD`, `--list`, `--dry-run`, `--provisional`, `--strict`, `--max-record-bytes`, `--stream`, `--required-stream`, `--restart-stream`, `--restart-event`, `--json` |
-| `rawseal verify` | Verify manifest hash chain and re-hash sealed files | `--store`, `--raw-dir`, `--manifest-dir`, `--day`, `--chain-only`, `--strict`, `--allow-empty`, `--json` |
+| `rawseal verify` | Verify manifest hash chain and re-hash sealed files | `--store`, `--raw-dir`, `--manifest-dir`, `--day`, `--chain-only`, `--strict`, `--allow-empty`, `--min-volume-ratio`, `--baseline-days`, `--json` |
 | `rawseal cat` | Stream events in exact global `seq` order as JSONL | `--store`, `--raw-dir`, `--day`, `--start`, `--end`, `--stream`, `--key`, `--limit`, `--max-record-bytes` |
 | `rawseal tail` | Tail durable events up to `state/flushed.json` as JSONL; `--limit N` emits the first N matching events from `--start` (the beginning by default), not the last N | `--store`, `--raw-dir`, `--state-dir`, `--start`, `--stream`, `--key`, `--max-events`, `--follow`, `--poll-interval`, `--limit`, `--max-record-bytes` |
 
@@ -170,6 +170,11 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
     `checksums_ok` from `complete` and lists uncovered paths in `coverage_problems`. Use
     `--strict` to require both checks. `--chain-only` checks only the chain and cannot be
     combined with `--strict`. `--allow-empty` permits checksum verification of an empty manifest directory.
+    `--min-volume-ratio R` (off by default) also reports a day as incomplete when a stream has
+    fewer than `R` times the median line count of the previous `--baseline-days` manifest days
+    (default 7). A stream missing that day counts as 0 lines. Use it for a day that has no sequence
+    gaps but is much thinner than usual, for example when an upstream source silently served less
+    data. Days that are always quiet, such as weekends for market data, are better verified without it.
 
 ## Limits and design boundaries
 

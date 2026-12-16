@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import heapq
 import json
+import statistics
 from array import array
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
@@ -704,6 +705,63 @@ def verify_coverage(raw_dir: Path, day: str, manifest: dict[str, Any]) -> list[s
         problems.append(f"{day}: manifest is provisional")
     if manifest.get("day") != day:
         problems.append(f"{day}: manifest day does not match its filename")
+    return problems
+
+
+def _stream_lines(manifest: dict[str, Any]) -> dict[str, int] | None:
+    stats = manifest.get("stats")
+    if not isinstance(stats, dict):
+        return None
+    out: dict[str, int] = {}
+    for stream, st in stats.items():
+        lines = st.get("lines") if isinstance(st, dict) else None
+        if isinstance(lines, bool) or not isinstance(lines, int):
+            return None
+        out[str(stream)] = lines
+    return out
+
+
+def verify_volume(
+    manifest_dir: Path,
+    day: str,
+    manifest: dict[str, Any],
+    *,
+    min_ratio: float,
+    baseline_days: int = 7,
+) -> list[str]:
+    """Flag streams whose line count for ``day`` falls below ``min_ratio`` x their recent median.
+
+    The baseline is up to ``baseline_days`` final manifests strictly before ``day``. A stream seen
+    in the baseline but absent on ``day`` counts as 0 lines. With no earlier manifest, nothing is
+    compared. This catches a day that is complete (no sequence gaps) but much thinner than usual,
+    for example an upstream feed that silently returned less data.
+    """
+    validate_day(day)
+    if not 0 < min_ratio <= 1:
+        raise ValueError("min_ratio must be greater than 0 and at most 1")
+    if baseline_days < 1:
+        raise ValueError("baseline_days must be at least 1")
+    today = _stream_lines(manifest)
+    if today is None:
+        return [f"{day}: manifest has no readable per-stream line counts"]
+    history: dict[str, list[int]] = {}
+    earlier = [d for d in manifest_days(manifest_dir) if d < day][-baseline_days:]
+    for earlier_day in earlier:
+        prev = load_manifest(manifest_dir, earlier_day)
+        prev_lines = _stream_lines(prev) if prev is not None else None
+        if prev_lines is None:
+            continue
+        for stream, lines in prev_lines.items():
+            history.setdefault(stream, []).append(lines)
+    problems: list[str] = []
+    for stream in sorted(history):
+        median = statistics.median(history[stream])
+        lines = today.get(stream, 0)
+        if median > 0 and lines < min_ratio * median:
+            problems.append(
+                f"{day}: stream {stream} has {lines} lines, below {min_ratio:g} x the median "
+                f"{median:g} of the {len(history[stream])} earlier day(s)"
+            )
     return problems
 
 

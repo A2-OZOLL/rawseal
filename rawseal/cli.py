@@ -31,6 +31,7 @@ from .manifest import (
     verify_chain,
     verify_coverage,
     verify_files,
+    verify_volume,
 )
 from .paths import validate_key, validate_stream
 from .reader import TailReader, iter_events
@@ -191,6 +192,16 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
+    if args.min_volume_ratio is not None:
+        if args.chain_only:
+            print("error: --min-volume-ratio needs the manifests; omit --chain-only", file=sys.stderr)
+            return 2
+        if not 0 < args.min_volume_ratio <= 1:
+            print("error: --min-volume-ratio must be greater than 0 and at most 1", file=sys.stderr)
+            return 2
+    if args.baseline_days < 1:
+        print("error: --baseline-days must be at least 1", file=sys.stderr)
+        return 2
 
     chain_problems: list[str] = []
     file_problems: list[str] = []
@@ -216,6 +227,16 @@ def _cmd_verify(args: argparse.Namespace) -> int:
                 checked_days.append(day)
                 file_problems.extend(verify_files(store, man, raw_dir=raw_override))
                 coverage_problems.extend(verify_coverage(raw_dir, day, man))
+                if args.min_volume_ratio is not None:
+                    coverage_problems.extend(
+                        verify_volume(
+                            manifest_dir,
+                            day,
+                            man,
+                            min_ratio=args.min_volume_ratio,
+                            baseline_days=args.baseline_days,
+                        )
+                    )
         else:
             checked_days = existing_days
 
@@ -446,6 +467,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Treat an existing manifest directory with 0 manifests as OK",
     )
     p_ver.add_argument("--strict", action="store_true", help="Require checksum integrity and completeness")
+    p_ver.add_argument(
+        "--min-volume-ratio",
+        type=float,
+        default=None,
+        metavar="R",
+        help=(
+            "Also report a day as incomplete when a stream has fewer than R x the median lines "
+            "of the earlier days (for example 0.5); off by default"
+        ),
+    )
+    p_ver.add_argument(
+        "--baseline-days",
+        type=int,
+        default=7,
+        metavar="N",
+        help="Number of earlier manifest days used as the baseline for --min-volume-ratio (default: 7)",
+    )
     p_ver.add_argument("--json", action="store_true", help="Output verification result as JSON")
     p_ver.set_defaults(func=_cmd_verify)
 

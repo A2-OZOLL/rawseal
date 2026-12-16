@@ -17,6 +17,7 @@ from .manifest import (
     verify_coverage,
     verify_entries,
     verify_files,
+    verify_volume,
 )
 from .paths import (
     ALL,
@@ -130,5 +131,6 @@ __all__ = [
     "verify_coverage",
     "verify_entries",
     "verify_files",
+    "verify_volume",
     "write_marker",
 ]
