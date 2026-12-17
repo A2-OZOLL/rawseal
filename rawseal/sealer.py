@@ -517,7 +517,7 @@ def oldest_pending_age_ms(
     pending = pending_hours(raw_dir, streams=streams)
     if not pending:
         return None
-    fid = min(pending)
+    fid = min(pending, key=lambda item: (item.day, item.hour))
     hour_end = day_start_ms(fid.day) + (int(fid.hour) + 1) * 3_600_000
     return max(0, now_ms - hour_end)
 
