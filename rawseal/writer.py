@@ -335,7 +335,13 @@ class _HourFile:
             ensure_directory(parent)
             known_dirs.add(parent)
         created = not self.part.exists()
-        self.fd = os.open(self.part, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+        try:
+            self.fd = os.open(self.part, flags, 0o644)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise FileExistsError(f"refusing to open symlink: {self.part}") from exc
+            raise
         if created:
             fsync_dir(parent)
         self.buf = bytearray()

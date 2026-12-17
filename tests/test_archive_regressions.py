@@ -782,6 +782,26 @@ def test_lock_files_rejects_symlinks(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# writer refuses a symlinked hour part file and writes nothing through it
+# ---------------------------------------------------------------------------
+
+
+def test_writer_rejects_symlinked_part_file(tmp_path: Path) -> None:
+    """A symlinked .jsonl.part is refused and the symlink target is left untouched."""
+    raw_dir, state_dir = tmp_path / "raw", tmp_path / "state"
+    victim = tmp_path / "victim.jsonl"
+    victim.write_bytes(b"do not touch\n")
+    clk = FakeClock(T0)
+    with RawWriter(raw_dir, state_dir, clock=clk) as w:
+        fid = RawFileId("2026-01-15", "00", "telemetry", "s1")
+        fid.dir(raw_dir).mkdir(parents=True)
+        fid.part_path(raw_dir).symlink_to(victim)
+        with pytest.raises(OSError, match="symlink"):
+            w.append("telemetry", "s1", {"n": 1})
+    assert victim.read_bytes() == b"do not touch\n"
+
+
+# ---------------------------------------------------------------------------
 # CLI cat and tail handle BrokenPipeError cleanly (exit 0, silent stderr)
 # ---------------------------------------------------------------------------
 
