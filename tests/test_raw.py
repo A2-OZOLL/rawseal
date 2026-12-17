@@ -186,8 +186,9 @@ def test_crash_recovery_cuts_partial_line_and_continues_seq(
     with open(part, "ab") as fh:  # simulate a torn write
         fh.write(b'{"seq":999,"t":1,"stream":"events","key":"no')
     # Simulate kill -9 (the kernel drops the instance lock when the process dies).
-    assert w._instance is not None
+    assert w._instance is not None and w._raw_instance is not None
     w._instance.close()
+    w._raw_instance.close()
     with RawWriter(tmp_path / "raw", tmp_path / "state", clock, seq_block=4) as w2:
         assert w2.recovery.files[0].action == "reopened"
         assert w2.recovery.files[0].lines_cut == 1
@@ -247,8 +248,9 @@ def test_restart_in_later_hour_closes_old_part(tmp_path: Path, clock: FakeClock)
     w = RawWriter(tmp_path / "raw", tmp_path / "state", clock, seq_block=4)
     w.append("control", ALL, {"event": "tick"})
     w.flush()
-    assert w._instance is not None
+    assert w._instance is not None and w._raw_instance is not None
     w._instance.close()
+    w._raw_instance.close()
     clock.advance(2 * HOUR_MS)
     with RawWriter(tmp_path / "raw", tmp_path / "state", clock, seq_block=4) as w2:
         assert w2.recovery.files[0].action == "closed"
@@ -532,8 +534,9 @@ def test_sealer_handles_2mib_lines_in_first_last(tmp_path: Path, clock: FakeCloc
     with RawWriter(raw, state, clock, seq_block=100) as w2:
         e_rec = w2.append("large_single", "k1", {"data": two_mib})
         w2.flush()
-        assert w2._instance is not None
+        assert w2._instance is not None and w2._raw_instance is not None
         w2._instance.close()
+        w2._raw_instance.close()
     with RawWriter(raw, state, clock, seq_block=100) as w3:
         assert w3.recovery.max_seq >= e_rec.seq
 
@@ -686,3 +689,36 @@ def test_iter_lines_and_fsutil_edge_cases(tmp_path: Path) -> None:
     part = tmp_path / "00.jsonl.part"
     part.write_bytes(b'{"seq":1,"t":1}\n{"seq":2,"t":')
     assert list(iter_lines(part, PART)) == [b'{"seq":1,"t":1}']
+
+
+def test_second_writer_on_the_same_raw_dir_is_refused_with_another_state_dir(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Two writers must not share a raw directory, even with separate state directories."""
+    raw = tmp_path / "raw"
+    w = RawWriter(raw, tmp_path / "state-a", clock, seq_block=4)
+    w.append("logs", ALL, {"n": 1})
+    w.flush()
+    part_before = sorted(p.read_bytes() for p in raw.rglob("*.part"))
+    with pytest.raises(InstanceLocked):
+        RawWriter(raw, tmp_path / "state-b", clock, seq_block=4)
+    # The refused writer must not have touched the first writer's files or kept a lock.
+    assert sorted(p.read_bytes() for p in raw.rglob("*.part")) == part_before
+    w.append("logs", ALL, {"n": 2})
+    w.close()
+    RawWriter(raw, tmp_path / "state-b", clock, seq_block=4).close()
+
+
+def test_refused_raw_lock_does_not_leave_the_state_lock_held(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    w = RawWriter(tmp_path / "raw-a", tmp_path / "state", clock, seq_block=4)
+    with pytest.raises(InstanceLocked):
+        RawWriter(tmp_path / "raw-a", tmp_path / "state", clock, seq_block=4)
+    w.close()
+    # After a refusal on the state lock, the raw lock of the refused writer is released too.
+    w2 = RawWriter(tmp_path / "raw-b", tmp_path / "state-2", clock, seq_block=4)
+    with pytest.raises(InstanceLocked):
+        RawWriter(tmp_path / "raw-c", tmp_path / "state-2", clock, seq_block=4)
+    RawWriter(tmp_path / "raw-c", tmp_path / "state-3", clock, seq_block=4).close()
+    w2.close()

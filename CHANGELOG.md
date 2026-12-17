@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A second `RawWriter` on the same raw directory is now refused even when it uses a different state directory. Before, only the state directory was locked, so two writers could share one raw directory and the second could cut the first writer's open part files and reuse its sequence numbers. The raw directory now has its own lock file, `.writer.lock`.
+
 ## 0.2.0 (2026-12-16)
 
 - `rawseal verify --min-volume-ratio R [--baseline-days N]` reports a day as incomplete when a stream has fewer than `R` times its median line count over the previous `N` manifest days (default 7). This catches a day with no sequence gaps that is still much thinner than usual. Off by default; also available as `verify_volume()`. Suggested by a reader of the launch article.

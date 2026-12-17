@@ -32,7 +32,7 @@ Leave a comment on the issue before starting so two people don't work on the sam
 
 ## Features
 
-- **Crash-safe append-only writer (`RawWriter`)**: single-instance `fcntl.flock` (`state/writer.lock`), closed-writer guards, serialized `flush()`/`flush_async()`, buffered `O_APPEND` writes with `fsync`, automatic partial-line truncation on restart, and strict non-decreasing receive timestamps.
+- **Crash-safe append-only writer (`RawWriter`)**: single-instance `fcntl.flock` (`state/writer.lock` and `raw/.writer.lock`), closed-writer guards, serialized `flush()`/`flush_async()`, buffered `O_APPEND` writes with `fsync`, automatic partial-line truncation on restart, and strict non-decreasing receive timestamps.
 - **Block-allocated global sequence (`SeqAllocator`)**: strictly increasing `seq` across crashes and restarts; unused numbers from a previous block are skipped on restart and accounted for in daily manifests.
 - **Durable flush horizon (`TailReader`)**: live consumers merge streams in exact global `seq` order up to `state/flushed.json` and stream sealed `.jsonl.zst` files incrementally in bounded memory without scanning empty calendar ranges.
 - **Verify-by-decompression sealer (`seal_pending`)**: single-instance `fcntl.flock` (`raw/.sealer.lock`), full JSON-object validation per line before sealing, Zstandard LDM (`zstd -19 --long=27` by default), verify-by-decompression SHA-256 and byte-length checks, symlink-safe locking, per-hour `.seal.json` sidecars, and crash repair.
@@ -186,7 +186,7 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
 ## Limits and design boundaries
 
 - **Single machine, per-store locking**:
-  - **Writer**: one active `RawWriter` per store directory at a time, enforced by exclusive non-blocking `fcntl.flock` on `state/writer.lock`. Calling `append()`, `flush()`, `flush_async()`, or `close_all()` after `close()` raises `ValueError("writer is closed")`; concurrent `flush()`/`flush_async()` calls are serialized internally.
+  - **Writer**: one active `RawWriter` per raw directory and per state directory at a time, enforced by exclusive non-blocking `fcntl.flock` on `raw/.writer.lock` and `state/writer.lock`. Calling `append()`, `flush()`, `flush_async()`, or `close_all()` after `close()` raises `ValueError("writer is closed")`; concurrent `flush()`/`flush_async()` calls are serialized internally.
   - **Sealer**: one active `seal_pending()` / `rawseal seal` pass per `raw_dir` at a time, enforced by exclusive non-blocking `fcntl.flock` on `raw/.sealer.lock` (concurrent runs fail fast with `InstanceLocked`). Running `seal_pending()` alongside a live `RawWriter` is safe because the writer only appends to `.jsonl.part` files while the sealer only seals closed `.jsonl` hours.
   - **Closed hours are immutable**: once an hour file is closed (via hour rollover or `RawWriter.close_all()`) or sealed, `RawWriter` refuses to reopen or overwrite that `(stream, key, day, hour)` (`FileExistsError`). Call `close_all()` only at the end of a batch job or before advancing into a new UTC hour.
 - **POSIX only**: Linux and macOS; `fcntl.flock`, `pread`, directory `fsync`, `O_NOFOLLOW`, and sticky-bit ownership semantics are not portable to Windows, where importing `rawseal` fails immediately (`ModuleNotFoundError: No module named 'fcntl'`).
