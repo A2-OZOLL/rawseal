@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-17)
 
 - A second `RawWriter` on the same raw directory is now refused even when it uses a different state directory. Before, only the state directory was locked, so two writers could share one raw directory and the second could cut the first writer's open part files and reuse its sequence numbers. The raw directory now has its own lock file, `.writer.lock`.
 - `seal_pending` now redoes a sealed hour whose `.jsonl.zst` is damaged when the closed `.jsonl` copy is still there and matches the content hash in `seal.json`. Before, it reported the two files as different and kept both, so the hour never got a good sealed copy.
