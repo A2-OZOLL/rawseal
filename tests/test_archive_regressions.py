@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+import rawseal.writer as writer_module
 from rawseal import (
     ALL,
     DAY_MS,
@@ -305,7 +306,7 @@ def test_concurrent_flush_and_rollover_preserve_order(
     clk = FakeClock(T0)
     entered_fsync = threading.Event()
     release_fsync = threading.Event()
-    orig_fsync = os.fsync
+    orig_fsync = writer_module.full_fsync
     pause_once = [True]
 
     def slow_first_fsync(fd: int) -> None:
@@ -317,7 +318,8 @@ def test_concurrent_flush_and_rollover_preserve_order(
 
     with RawWriter(raw_dir, state_dir, clock=clk, seq_block=100) as w:
         w.append("telemetry", "s1", {"n": 1})
-        monkeypatch.setattr(os, "fsync", slow_first_fsync)
+        # Patch the writer's sync helper, not os.fsync: on macOS it uses F_FULLFSYNC.
+        monkeypatch.setattr(writer_module, "full_fsync", slow_first_fsync)
 
         errors: list[BaseException] = []
 

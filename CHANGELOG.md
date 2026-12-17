@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- A `seal.json` that cannot be read while the closed `.jsonl` is still present is now repaired once by sealing the hour again from the closed file. Before, every seal pass reported "sealed content differs from closed file".
+- Startup recovery opens leftover `.part` files without following symlinks, truncates them through checked file handles instead of by path, and checks that each name still points at the same file before renaming or removing it.
+- `RawWriter.append(..., t=...)` refuses a `t` more than one hour ahead of the clock (`max_future_ms=`, `None` turns the check off). Receive time never goes back, so one far-future timestamp used to pin every later event to it.
+- `RawWriter.close()` after a failed write now releases its locks and raises `ValueError`, because events buffered since the last good flush were not written. Leaving a `with` block on another exception does not hide that exception.
+- An unreadable `state/flushed.json` is reported (`RawWriter.recovery.marker_error` and a log warning) instead of being treated as absent without a word. `check_marker()` reports what is wrong with a marker file.
+- `iter_events(..., state_dir=...)` reads open `.jsonl.part` files only up to the flush marker. `rawseal cat` does this by default with `<store>/state` (`--state-dir`); `--include-unflushed` reads every complete line, as before.
+- Zstandard windows are limited to 128 MiB on both sides: `seal --window-log` takes 10 to 27, and readers refuse frames that need a larger window. Files sealed by earlier versions with a custom `window_log` above 27 need `zstd -d --long=N` or `rawseal.zst.decompressor(max_window_size=...)`.
+- On macOS, syncs use `F_FULLFSYNC`, falling back to `fsync` where the file system refuses it.
+- `TailReader` is documented as one instance per thread.
+
 ## 0.2.1 (2026-12-17)
 
 - `verify --expect-low-volume YYYY-MM-DD` (repeatable, used with `--min-volume-ratio`) marks a day known to be quiet, such as a holiday or a short trading session. That day is not compared, and it is left out of other days' baselines, which reach further back for ordinary days. `verify_volume()` takes the same list as `expected_low_days`. Suggested by a reader of the launch article.

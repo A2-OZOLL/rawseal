@@ -157,7 +157,7 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
 | `rawseal seal` | Compress and verify closed `.jsonl` hour files | `--store`, `--raw-dir`, `--level` (default `19`), `--window-log` (default `27`), `--stream`, `--max-files`, `--owner-user`, `--owner-group`, `--max-record-bytes`, `--json` |
 | `rawseal manifest` | Build or list hash-chained daily manifests | `--store`, `--raw-dir`, `--manifest-dir`, `--day YYYY-MM-DD`, `--list`, `--dry-run`, `--provisional`, `--strict`, `--max-record-bytes`, `--stream`, `--required-stream`, `--restart-stream`, `--restart-event`, `--json` |
 | `rawseal verify` | Verify manifest hash chain and re-hash sealed files | `--store`, `--raw-dir`, `--manifest-dir`, `--day`, `--chain-only`, `--strict`, `--allow-empty`, `--min-volume-ratio`, `--baseline-days`, `--expect-low-volume`, `--json` |
-| `rawseal cat` | Stream events in exact global `seq` order as JSONL | `--store`, `--raw-dir`, `--day`, `--start`, `--end`, `--stream`, `--key`, `--limit`, `--max-record-bytes` |
+| `rawseal cat` | Stream events in exact global `seq` order as JSONL | `--store`, `--raw-dir`, `--state-dir`, `--day`, `--start`, `--end`, `--stream`, `--key`, `--limit`, `--include-unflushed`, `--max-record-bytes` |
 | `rawseal tail` | Tail durable events up to `state/flushed.json` as JSONL; `--limit N` emits the first N matching events from `--start` (the beginning by default), not the last N | `--store`, `--raw-dir`, `--state-dir`, `--start`, `--stream`, `--key`, `--max-events`, `--follow`, `--poll-interval`, `--limit`, `--max-record-bytes` |
 
 `--start` and `--end` accept integer UTC epoch milliseconds, `YYYY-MM-DD`, or ISO-8601 UTC strings (for example `2026-01-15T01:00:00Z`).
@@ -169,9 +169,9 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
   - `1`: runtime, lock, sealing, verification, or strict completeness failure (`InstanceLocked`, `NotReady`, `FileExistsError`, hash/chain mismatch, missing manifest directory, or `--strict` incomplete day).
   - `2`: invalid arguments or flag combinations (malformed `--day`, `--stream`, `--key`, unknown `--owner-user`, negative `--max-files` or `--poll-interval`, conflicting flags).
 - **Flag interactions**:
-  - `rawseal cat`: `--day` is a shorthand for `[day, next_day)` and cannot be combined with `--start` or `--end`.
+  - `rawseal cat`: `--day` is a shorthand for `[day, next_day)` and cannot be combined with `--start` or `--end`. Open `.jsonl.part` files are read only up to the flush marker in `--state-dir` (default `<store>/state`), so lines a running writer has not confirmed are left out. `--include-unflushed` reads them too, which suits an archive no writer is using. With no usable marker, `cat` warns and reads open files in full.
   - `rawseal tail`: `--max-events` caps events returned per `poll()` call; `--limit` caps total emitted events across polls; `--poll-interval` must be `>= 0`.
-  - `rawseal seal`: `--owner-group` requires `--owner-user`; `--max-files` must be `>= 0`.
+  - `rawseal seal`: `--owner-group` requires `--owner-user`; `--max-files` must be `>= 0`; `--window-log` must be from 10 to 27.
   - `rawseal manifest`: `--stream` is only allowed with `--dry-run` (persistent daily manifests must cover all streams in the store).
   - `rawseal verify`: use `--raw-dir` for a custom raw directory. The JSON result separates
     `checksums_ok` from `complete` and lists uncovered paths in `coverage_problems`. Use
@@ -197,7 +197,12 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
 - **POSIX only**: Linux and macOS; `fcntl.flock`, `pread`, directory `fsync`, `O_NOFOLLOW`, and sticky-bit ownership semantics are not portable to Windows, where importing `rawseal` fails immediately (`ModuleNotFoundError: No module named 'fcntl'`).
 - **UTC millisecond timestamps**: `t` is integer UTC milliseconds. Sub-millisecond ordering still relies on `seq`, which is strictly monotonic.
 - **Durability and shutdown**: `append()` accepts an event into memory. A successful flush
-  establishes the durable boundary. A write or sync failure makes that writer instance unusable.
+  establishes the durable boundary. A write or sync failure makes that writer instance unusable,
+  and `close()` then raises `ValueError` after releasing its locks, because the events buffered
+  since the last good flush were lost. On macOS, syncs use `F_FULLFSYNC`.
+- **Explicit timestamps**: `append(..., t=...)` refuses a `t` more than one hour ahead of the
+  clock, because receive time never goes back and one bad timestamp would hold every later event
+  at it. Pass `max_future_ms=` to `RawWriter` to change the limit, or `None` to turn it off.
   Close it and open a new writer to recover the on-disk state. `close()` and `close_all()` refuse
   new appends during their final flush. After a successful `close_all()`, later hour files can open.
 - **Record size**: The default maximum JSONL record length is 16 MiB, excluding the newline.
@@ -232,7 +237,7 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
   rename or replace stream directories. Give the writer only the directory access it needs.
   The sealer sets sticky permissions on stream, key, and day directories and checks the
   requested UID and GID. Verify permissions with the actual service accounts.
-- `rawseal` makes no network connections. The default decompressor allows large Zstandard frames, and high-level readers (`iter_events`, `TailReader`, `seal_file`, `build_manifest`, and CLI commands) do not expose a `max_window_size` parameter in 0.1.x (tracked in [ROADMAP.md](https://github.com/javadzareei/rawseal/blob/main/ROADMAP.md)). Process untrusted `.jsonl.zst` archives only in an isolated, memory-limited environment (or pre-validate frames directly with `rawseal.zst.decompressor(max_window_size=...)`).
+- `rawseal` makes no network connections. Sealed files use a Zstandard window of at most 128 MiB, and every reader refuses a frame that needs more, so a crafted `.jsonl.zst` cannot make a reader reserve more memory than that. High-level readers (`iter_events`, `TailReader`, `seal_file`, `build_manifest`, and CLI commands) do not yet take a smaller `max_window_size` (tracked in [ROADMAP.md](https://github.com/javadzareei/rawseal/blob/main/ROADMAP.md)); use `rawseal.zst.decompressor(max_window_size=...)` directly for that.
 - See [SECURITY.md](https://github.com/javadzareei/rawseal/blob/main/SECURITY.md) for reporting vulnerabilities.
 
 ## Documentation
