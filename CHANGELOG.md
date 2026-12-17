@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-17)
 
 - `verify --expect-low-volume YYYY-MM-DD` (repeatable, used with `--min-volume-ratio`) marks a day known to be quiet, such as a holiday or a short trading session. That day is not compared, and it is left out of other days' baselines, which reach further back for ordinary days. `verify_volume()` takes the same list as `expected_low_days`. Suggested by a reader of the launch article.
 - A second `RawWriter` on the same raw directory is now refused even when it uses a different state directory. Before, only the state directory was locked, so two writers could share one raw directory and the second could cut the first writer's open part files and reuse its sequence numbers. The raw directory now has its own lock file, `.writer.lock`.
