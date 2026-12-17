@@ -619,6 +619,22 @@ def test_dynamic_streams_and_optional_allowlist(tmp_path: Path, clock: FakeClock
     assert m_missing["completeness"]["missing_required_hours"] == {"heartbeat": ["00"]}
 
 
+def test_seal_uses_size_of_open_file(
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = tmp_path / "raw"
+    with RawWriter(raw, tmp_path / "state", clock, seq_block=100) as writer:
+        writer.append("telemetry", "s1", {"v": 1})
+        writer.close_all()
+    fid = RawFileId("2026-01-15", "00", "telemetry", "s1")
+    closed = fid.closed_path(raw)
+    size = closed.stat().st_size
+    getsize = os.path.getsize
+    monkeypatch.setattr(os.path, "getsize", lambda path: size + 1 if path == closed else getsize(path))
+    result = seal_file(raw, fid, level=3, window_log=20, clock=clock)
+    assert result["content_bytes"] == size
+
+
 def test_sealer_crash_repair_and_status(tmp_path: Path, clock: FakeClock) -> None:
     raw, state = tmp_path / "raw", tmp_path / "state"
     with RawWriter(raw, state, clock, seq_block=100) as w:
