@@ -37,14 +37,15 @@ from .fsutil import (
     InstanceLocked,
     atomic_write_json,
     fsync_dir,
-    read_json_dict,
+    full_fsync,
+    read_json,
     sha256_file,
     single_instance,
 )
 from .paths import CLOSED, SEAL_META, SEALED, TMP, RawFileId, list_files
 from .record import DEFAULT_MAX_RECORD_BYTES, parse_record_line, split_record_chunk, validate_record_limit
 from .timeutil import Clock, day_start_ms
-from .zst import DEFAULT_LEVEL, DEFAULT_WINDOW_LOG, decompressor, seal_compressor
+from .zst import DEFAULT_LEVEL, DEFAULT_WINDOW_LOG, check_window_log, decompressor, seal_compressor
 
 log = logging.getLogger("rawseal.sealer")
 
@@ -220,7 +221,7 @@ def seal_file(
                         last_seq, last_t = seq_val, t_val
                         lines += 1
             dst.flush()
-            os.fsync(dst.fileno())
+            full_fsync(dst.fileno())
         if size and (last_byte != b"\n" or rest):
             raise SealError(f"{closed} does not end with a newline")
         content_sha = digest.hexdigest()
@@ -356,15 +357,38 @@ def _verify_owner(fd: int, uid: int, gid: int, path: Path) -> None:
         raise SealError(f"ownership handoff did not set the requested owner/group: {path}")
 
 
+_META_INT_FIELDS = ("content_bytes", "zst_bytes")
+_META_SHA_FIELDS = ("content_sha256", "zst_sha256")
+
+
+def _meta_problem(meta: Any) -> str | None:
+    """Return why a parsed ``seal.json`` cannot be used for verification, or ``None``."""
+    if not isinstance(meta, dict):
+        return "not a JSON object"
+    for name in _META_INT_FIELDS:
+        val = meta.get(name)
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            return f"{name!r} missing or not a size"
+    for name in _META_SHA_FIELDS:
+        val = meta.get(name)
+        if not isinstance(val, str) or len(val) != 64:
+            return f"{name!r} missing or not a SHA-256"
+    return None
+
+
 def _verify_existing(raw_dir: Path, fid: RawFileId) -> str:
     """Compare an existing sealed copy and meta with the still-present closed file.
 
     Returns ``"ok"`` when all three agree, ``"sealed_damaged"`` when the closed
     file matches the content hash in ``seal.json`` but the ``.zst`` does not match
-    its recorded hash (so the closed file can be sealed again), and
-    ``"mismatch"`` when the closed file itself differs from ``seal.json``.
+    its recorded hash (so the closed file can be sealed again), ``"meta_unreadable"``
+    when ``seal.json`` cannot be parsed or lacks its hashes (the closed file is the
+    only trustworthy copy left), and ``"mismatch"`` when the closed file itself
+    differs from ``seal.json``.
     """
-    meta = read_json_dict(fid.seal_meta_path(raw_dir))
+    meta = read_json(fid.seal_meta_path(raw_dir), None)
+    if _meta_problem(meta) is not None:
+        return "meta_unreadable"
     closed_sha, closed_size = sha256_file(fid.closed_path(raw_dir))
     if meta.get("content_sha256") != closed_sha or meta.get("content_bytes") != closed_size:
         return "mismatch"
@@ -391,6 +415,7 @@ def seal_pending(
     concurrent sealer runs against the same store fail fast with ``InstanceLocked``.
     """
     validate_record_limit(max_record_bytes)
+    check_window_log(window_log)
     if max_files is not None and max_files < 0:
         raise ValueError("max_files must be non-negative")
     raw_dir = Path(raw_dir)
@@ -437,16 +462,24 @@ def seal_pending(
                         continue
                     if verdict == "mismatch":
                         report.errors.append(
-                            f"{fid.rel_sealed()}: sealed content differs from closed file; both kept"
+                            f"{fid.rel_sealed()}: sealed content differs from closed file; both kept "
+                            "(compare them and remove the wrong copy by hand)"
                         )
                         continue
-                    # The closed file matches seal.json; only the sealed copy is damaged.
+                    # Either the closed file matches seal.json and only the sealed copy is
+                    # damaged, or seal.json itself is unreadable. The closed file is still
+                    # here and is the original data, so seal it again.
                     fid.sealed_path(raw_dir).unlink()
                     fid.seal_meta_path(raw_dir).unlink()
                     fsync_dir(fid.dir(raw_dir))
-                    report.repaired.append(
-                        f"{fid.rel_sealed()}: damaged sealed copy redone from the closed file"
-                    )
+                    if verdict == "meta_unreadable":
+                        report.repaired.append(
+                            f"{fid.rel_sealed()}: unreadable seal.json; sealed again from the closed file"
+                        )
+                    else:
+                        report.repaired.append(
+                            f"{fid.rel_sealed()}: damaged sealed copy redone from the closed file"
+                        )
                 elif SEALED in states:
                     fid.sealed_path(raw_dir).unlink()
                     fsync_dir(fid.dir(raw_dir))
@@ -541,7 +574,7 @@ def run_forever(
             stop.wait(every_s)
             continue
         try:
-            prev = read_json_dict(status_path)
+            prev = read_json(status_path, {})
             st = status_dict(report, raw_dir, clock.now_ms(), prev, streams=streams)
             st["pid"] = os.getpid()
             atomic_write_json(status_path, st)
