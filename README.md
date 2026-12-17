@@ -32,7 +32,7 @@ Leave a comment on the issue before starting so two people don't work on the sam
 
 ## Features
 
-- **Crash-safe append-only writer (`RawWriter`)**: single-instance `fcntl.flock` (`state/writer.lock`), closed-writer guards, serialized `flush()`/`flush_async()`, buffered `O_APPEND` writes with `fsync`, automatic partial-line truncation on restart, and strict non-decreasing receive timestamps.
+- **Crash-safe append-only writer (`RawWriter`)**: single-instance `fcntl.flock` (`state/writer.lock` and `raw/.writer.lock`), closed-writer guards, serialized `flush()`/`flush_async()`, buffered `O_APPEND` writes with `fsync`, automatic partial-line truncation on restart, and strict non-decreasing receive timestamps.
 - **Block-allocated global sequence (`SeqAllocator`)**: strictly increasing `seq` across crashes and restarts; unused numbers from a previous block are skipped on restart and accounted for in daily manifests.
 - **Durable flush horizon (`TailReader`)**: live consumers merge streams in exact global `seq` order up to `state/flushed.json` and stream sealed `.jsonl.zst` files incrementally in bounded memory without scanning empty calendar ranges.
 - **Verify-by-decompression sealer (`seal_pending`)**: single-instance `fcntl.flock` (`raw/.sealer.lock`), full JSON-object validation per line before sealing, Zstandard LDM (`zstd -19 --long=27` by default), verify-by-decompression SHA-256 and byte-length checks, symlink-safe locking, per-hour `.seal.json` sidecars, and crash repair.
@@ -179,14 +179,16 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
     combined with `--strict`. `--allow-empty` permits checksum verification of an empty manifest directory.
     `--min-volume-ratio R` (off by default) also reports a day as incomplete when a stream has
     fewer than `R` times the median line count of the previous `--baseline-days` manifest days
-    (default 7). A stream missing that day counts as 0 lines. Use it for a day that has no sequence
+    (default 7). A stream missing that day counts as 0 lines. Earlier days on which a stream had
+    0 lines are left out of its median, a stream with no earlier lines is not compared, and an
+    unreadable baseline manifest is reported. Use it for a day that has no sequence
     gaps but is much thinner than usual, for example when an upstream source silently served less
     data. Days that are always quiet, such as weekends for market data, are better verified without it.
 
 ## Limits and design boundaries
 
 - **Single machine, per-store locking**:
-  - **Writer**: one active `RawWriter` per store directory at a time, enforced by exclusive non-blocking `fcntl.flock` on `state/writer.lock`. Calling `append()`, `flush()`, `flush_async()`, or `close_all()` after `close()` raises `ValueError("writer is closed")`; concurrent `flush()`/`flush_async()` calls are serialized internally.
+  - **Writer**: one active `RawWriter` per raw directory and per state directory at a time, enforced by exclusive non-blocking `fcntl.flock` on `raw/.writer.lock` and `state/writer.lock`. Calling `append()`, `flush()`, `flush_async()`, or `close_all()` after `close()` raises `ValueError("writer is closed")`; concurrent `flush()`/`flush_async()` calls are serialized internally.
   - **Sealer**: one active `seal_pending()` / `rawseal seal` pass per `raw_dir` at a time, enforced by exclusive non-blocking `fcntl.flock` on `raw/.sealer.lock` (concurrent runs fail fast with `InstanceLocked`). Running `seal_pending()` alongside a live `RawWriter` is safe because the writer only appends to `.jsonl.part` files while the sealer only seals closed `.jsonl` hours.
   - **Closed hours are immutable**: once an hour file is closed (via hour rollover or `RawWriter.close_all()`) or sealed, `RawWriter` refuses to reopen or overwrite that `(stream, key, day, hour)` (`FileExistsError`). Call `close_all()` only at the end of a batch job or before advancing into a new UTC hour.
 - **POSIX only**: Linux and macOS; `fcntl.flock`, `pread`, directory `fsync`, `O_NOFOLLOW`, and sticky-bit ownership semantics are not portable to Windows, where importing `rawseal` fails immediately (`ModuleNotFoundError: No module named 'fcntl'`).
@@ -213,7 +215,7 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
 - **`FileExistsError: manifest for YYYY-MM-DD already exists`**: manifests are write-once. Use `--dry-run` to inspect completeness without writing.
 - **`FileExistsError: hour already closed or sealed`**: a writer attempted to append to a `(stream, key, day, hour)` that already has a closed `.jsonl` or sealed `.jsonl.zst` file (for example after `close_all()` within the same UTC hour). Advance to a new hour or write to a fresh store.
 - **Hash mismatch in `rawseal verify`**: a sealed `.jsonl.zst` or `.seal.json` file was modified or corrupted after manifest creation, or a manifest in the chain was edited or truncated. Inspect the reported path and restore from backup.
-- **Sealer reported `sealed content differs from closed file; both kept`**: a crash or external edit left mismatched `.jsonl` and `.jsonl.zst` files for the same hour. Both files are preserved untouched for manual inspection.
+- **Sealer reported `sealed content differs from closed file; both kept`**: a crash or external edit left mismatched `.jsonl` and `.jsonl.zst` files for the same hour. Both files are preserved untouched for manual inspection. When only the `.jsonl.zst` is damaged and the closed `.jsonl` still matches `seal.json`, the sealer redoes the sealed copy itself and reports `damaged sealed copy redone from the closed file`.
 
 ## Security notes
 

@@ -215,6 +215,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         existing_days = manifest_days(manifest_dir)
         chain_problems = verify_chain(manifest_dir)
         days = args.day if args.day else existing_days
+        volume_cache: dict[str, dict[str, int] | None] = {}
         if not days and not args.allow_empty:
             chain_problems.append(f"no manifests found in {manifest_dir}")
         elif not args.chain_only:
@@ -235,6 +236,8 @@ def _cmd_verify(args: argparse.Namespace) -> int:
                             man,
                             min_ratio=args.min_volume_ratio,
                             baseline_days=args.baseline_days,
+                            days=existing_days,
+                            cache=volume_cache,
                         )
                     )
         else:

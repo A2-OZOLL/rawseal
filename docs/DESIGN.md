@@ -30,7 +30,7 @@ Because `t` never decreases along `seq`:
 
 ### 3. Per-store locking, closed-hour immutability, and startup repair
 
-`RawWriter` acquires an exclusive non-blocking `fcntl.flock` on `state/writer.lock` before inspecting or modifying any files (and releases the lock and any opened file descriptors if initialization fails). Once `close()` is called, the writer marks itself closed and rejects any subsequent `append()`, `flush()`, `flush_async()`, or `close_all()` with `ValueError`.
+`RawWriter` acquires exclusive non-blocking `fcntl.flock` locks on `raw/.writer.lock` and `state/writer.lock` before inspecting or modifying any files (and releases the lock and any opened file descriptors if initialization fails). Once `close()` is called, the writer marks itself closed and rejects any subsequent `append()`, `flush()`, `flush_async()`, or `close_all()` with `ValueError`.
 
 Closed and sealed hours are immutable: `_HourFile` / `_file_for_id()` refuse to open `HH.jsonl.part` if `HH.jsonl` or `HH.jsonl.zst` already exists for that `(stream, key, day, hour)`, and `close_hour_file()` uses `os.link` + `os.unlink` so it never overwrites an existing `HH.jsonl`. `RawWriter.append()` validates timestamps, payload JSON serialization, and target hour availability before advancing `SeqAllocator` or `t_floor`, so a rejected event never leaks a sequence number or poisons `t_floor`.
 

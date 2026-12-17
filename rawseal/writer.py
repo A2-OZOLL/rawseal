@@ -24,7 +24,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from .fsutil import atomic_write_json, ensure_directory, fsync_dir, read_json_dict, single_instance
 from .paths import (
@@ -37,6 +37,7 @@ from .paths import (
     finalized_day_path,
     hour_key,
     list_files,
+    raw_writer_lock_path,
     validate_key,
     validate_stream,
 )
@@ -294,7 +295,12 @@ class RawWriter:
         *,
         max_record_bytes: int = DEFAULT_MAX_RECORD_BYTES,
     ) -> None:
-        """Open the archive for appending, acquiring ``state_dir/writer.lock`` and repairing parts."""
+        """Open the archive for appending and repair leftover parts.
+
+        Two locks are taken first: ``raw_dir/.writer.lock`` and ``state_dir/writer.lock``.
+        Either one held by another writer raises ``InstanceLocked``, so two writers can share
+        neither a raw directory nor a state directory.
+        """
         validate_record_limit(max_record_bytes)
         self.max_record_bytes = max_record_bytes
         self.raw_dir = Path(raw_dir)
@@ -313,8 +319,17 @@ class RawWriter:
         self._closed = False
         self._closing = False
         self._failed = False
-        # Single writer per archive: lock before repairing leftover .part files.
-        self._instance = single_instance(self.state_dir / "writer.lock")
+        # Single writer per archive: lock before repairing leftover .part files. The raw
+        # directory has its own lock, so a second writer with a different state directory
+        # cannot reopen (and truncate) the first writer's part files.
+        self._instance: IO[str] | None = None
+        self._raw_instance: IO[str] | None = single_instance(raw_writer_lock_path(self.raw_dir))
+        try:
+            self._instance = single_instance(self.state_dir / "writer.lock")
+        except BaseException:
+            self._raw_instance.close()
+            self._raw_instance = None
+            raise
         try:
             self.clock = clock or Clock()
             self.marker_path = self.state_dir / MARKER_NAME
@@ -358,11 +373,18 @@ class RawWriter:
         self._files.clear()
         self._retired.clear()
         self._retiring.clear()
-        if self._instance is not None:
-            try:
-                self._instance.close()
-            finally:
-                self._instance = None
+        try:
+            if self._instance is not None:
+                try:
+                    self._instance.close()
+                finally:
+                    self._instance = None
+        finally:
+            if self._raw_instance is not None:
+                try:
+                    self._raw_instance.close()
+                finally:
+                    self._raw_instance = None
 
     def __enter__(self) -> RawWriter:
         """Enter context manager."""
