@@ -23,7 +23,7 @@ import heapq
 import json
 import statistics
 from array import array
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -731,6 +731,7 @@ def verify_volume(
     baseline_days: int = 7,
     days: list[str] | None = None,
     cache: dict[str, dict[str, int] | None] | None = None,
+    expected_low_days: Collection[str] = (),
 ) -> list[str]:
     """Flag streams whose line count for ``day`` falls below ``min_ratio`` x their recent median.
 
@@ -744,17 +745,27 @@ def verify_volume(
 
     ``days`` may pass the sorted result of ``manifest_days(manifest_dir)`` and ``cache`` a dict
     shared across calls, so that checking many days does not re-read the same manifests.
+
+    ``expected_low_days`` lists days known in advance to be quiet, such as a holiday or a short
+    trading session. Such a day is not compared, and it is left out of every other day's
+    baseline, which then reaches further back to find ``baseline_days`` ordinary days.
     """
     validate_day(day)
     if not 0 < min_ratio <= 1:
         raise ValueError("min_ratio must be greater than 0 and at most 1")
     if baseline_days < 1:
         raise ValueError("baseline_days must be at least 1")
+    for expected in expected_low_days:
+        validate_day(expected)
+    if day in expected_low_days:
+        return []
     today = _stream_lines(manifest)
     if today is None:
         return [f"{day}: manifest has no readable per-stream line counts"]
     all_days = manifest_days(manifest_dir) if days is None else days
-    earlier = all_days[: bisect.bisect_left(all_days, day)][-baseline_days:]
+    earlier = [
+        d for d in all_days[: bisect.bisect_left(all_days, day)] if d not in expected_low_days
+    ][-baseline_days:]
     problems: list[str] = []
     history: dict[str, list[int]] = {}
     for earlier_day in earlier:
