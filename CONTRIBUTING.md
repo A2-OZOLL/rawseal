@@ -36,3 +36,7 @@ python -m pytest -q
 2. Add unit and regression tests for every bug fix or new feature.
 3. Update `README.md` or `docs/DESIGN.md` when behavior, CLI flags, or file formats change.
 4. Ensure `ruff check .`, `python -m pytest -q`, and the README quickstart all pass cleanly.
+
+## Code of Conduct
+
+Everyone who takes part in this project is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
