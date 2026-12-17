@@ -179,7 +179,9 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
     combined with `--strict`. `--allow-empty` permits checksum verification of an empty manifest directory.
     `--min-volume-ratio R` (off by default) also reports a day as incomplete when a stream has
     fewer than `R` times the median line count of the previous `--baseline-days` manifest days
-    (default 7). A stream missing that day counts as 0 lines. Use it for a day that has no sequence
+    (default 7). A stream missing that day counts as 0 lines. Earlier days on which a stream had
+    0 lines are left out of its median, a stream with no earlier lines is not compared, and an
+    unreadable baseline manifest is reported. Use it for a day that has no sequence
     gaps but is much thinner than usual, for example when an upstream source silently served less
     data. Days that are always quiet, such as weekends for market data, are better verified without it.
 
@@ -213,7 +215,7 @@ Run `rawseal --help` or `rawseal <command> --help` for full flag details.
 - **`FileExistsError: manifest for YYYY-MM-DD already exists`**: manifests are write-once. Use `--dry-run` to inspect completeness without writing.
 - **`FileExistsError: hour already closed or sealed`**: a writer attempted to append to a `(stream, key, day, hour)` that already has a closed `.jsonl` or sealed `.jsonl.zst` file (for example after `close_all()` within the same UTC hour). Advance to a new hour or write to a fresh store.
 - **Hash mismatch in `rawseal verify`**: a sealed `.jsonl.zst` or `.seal.json` file was modified or corrupted after manifest creation, or a manifest in the chain was edited or truncated. Inspect the reported path and restore from backup.
-- **Sealer reported `sealed content differs from closed file; both kept`**: a crash or external edit left mismatched `.jsonl` and `.jsonl.zst` files for the same hour. Both files are preserved untouched for manual inspection.
+- **Sealer reported `sealed content differs from closed file; both kept`**: a crash or external edit left mismatched `.jsonl` and `.jsonl.zst` files for the same hour. Both files are preserved untouched for manual inspection. When only the `.jsonl.zst` is damaged and the closed `.jsonl` still matches `seal.json`, the sealer redoes the sealed copy itself and reports `damaged sealed copy redone from the closed file`.
 
 ## Security notes
 

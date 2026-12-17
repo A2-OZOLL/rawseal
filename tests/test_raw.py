@@ -722,3 +722,38 @@ def test_refused_raw_lock_does_not_leave_the_state_lock_held(
         RawWriter(tmp_path / "raw-c", tmp_path / "state-2", clock, seq_block=4)
     RawWriter(tmp_path / "raw-c", tmp_path / "state-3", clock, seq_block=4).close()
     w2.close()
+
+
+def _sealed_with_closed_copy(tmp_path: Path) -> tuple[Path, RawFileId, bytes, FakeClock]:
+    raw = tmp_path / "raw"
+    clock = FakeClock(T0 + 2 * HOUR_MS)
+    fid = RawFileId("2026-01-15", "00", "telemetry", "s1")
+    fid.dir(raw).mkdir(parents=True)
+    ev = RawEvent(seq=1, t=T0, stream="telemetry", key="s1", payload={"v": 1})
+    fid.closed_path(raw).write_bytes(encode(ev))
+    closed = fid.closed_path(raw).read_bytes()
+    seal_file(raw, fid, level=3, window_log=20, clock=clock)
+    fid.closed_path(raw).write_bytes(closed)  # crash before the closed copy was removed
+    return raw, fid, closed, clock
+
+
+def test_damaged_sealed_copy_is_redone_from_a_matching_closed_file(tmp_path: Path) -> None:
+    raw, fid, closed, clock = _sealed_with_closed_copy(tmp_path)
+    sealed = fid.sealed_path(raw)
+    damaged = sealed.read_bytes()[:-4]
+    sealed.chmod(0o644)
+    sealed.write_bytes(damaged)
+    rep = seal_pending(raw, level=3, window_log=20, clock=clock)
+    assert not rep.errors
+    assert any("damaged sealed copy redone" in r for r in rep.repaired)
+    assert rep.sealed == [fid.rel_sealed()]
+    assert not fid.closed_path(raw).exists()
+    assert count_lines_bytes(sealed, SEALED) == (1, len(closed))
+
+
+def test_closed_file_that_differs_from_seal_meta_keeps_both(tmp_path: Path) -> None:
+    raw, fid, closed, clock = _sealed_with_closed_copy(tmp_path)
+    fid.closed_path(raw).write_bytes(closed.replace(b'"v":1', b'"v":2'))
+    rep = seal_pending(raw, level=3, window_log=20, clock=clock)
+    assert any("both kept" in e for e in rep.errors)
+    assert fid.closed_path(raw).exists() and fid.sealed_path(raw).exists()

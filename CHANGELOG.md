@@ -3,6 +3,9 @@
 ## Unreleased
 
 - A second `RawWriter` on the same raw directory is now refused even when it uses a different state directory. Before, only the state directory was locked, so two writers could share one raw directory and the second could cut the first writer's open part files and reuse its sequence numbers. The raw directory now has its own lock file, `.writer.lock`.
+- `seal_pending` now redoes a sealed hour whose `.jsonl.zst` is damaged when the closed `.jsonl` copy is still there and matches the content hash in `seal.json`. Before, it reported the two files as different and kept both, so the hour never got a good sealed copy.
+- `verify --min-volume-ratio`: baseline days on which a stream had 0 lines are left out of its median, so a run of empty days no longer turns the check off for that stream. A baseline manifest that cannot be read is now reported instead of being skipped quietly. A stream with no earlier lines is not compared, as before, and this is now documented.
+- `verify --min-volume-ratio` reads each baseline manifest once per run instead of once per checked day; checking 1,000 days drops from seconds to well under a second. `verify_volume()` takes optional `days` and `cache` arguments for the same speed-up.
 
 ## 0.2.0 (2026-12-16)
 

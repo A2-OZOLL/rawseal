@@ -356,14 +356,22 @@ def _verify_owner(fd: int, uid: int, gid: int, path: Path) -> None:
         raise SealError(f"ownership handoff did not set the requested owner/group: {path}")
 
 
-def _verify_existing(raw_dir: Path, fid: RawFileId) -> bool:
-    """Return ``True`` if an existing sealed copy and meta match the still-present closed file."""
+def _verify_existing(raw_dir: Path, fid: RawFileId) -> str:
+    """Compare an existing sealed copy and meta with the still-present closed file.
+
+    Returns ``"ok"`` when all three agree, ``"sealed_damaged"`` when the closed
+    file matches the content hash in ``seal.json`` but the ``.zst`` does not match
+    its recorded hash (so the closed file can be sealed again), and
+    ``"mismatch"`` when the closed file itself differs from ``seal.json``.
+    """
     meta = read_json_dict(fid.seal_meta_path(raw_dir))
     closed_sha, closed_size = sha256_file(fid.closed_path(raw_dir))
     if meta.get("content_sha256") != closed_sha or meta.get("content_bytes") != closed_size:
-        return False
+        return "mismatch"
     zst_sha, zst_size = sha256_file(fid.sealed_path(raw_dir))
-    return meta.get("zst_sha256") == zst_sha and meta.get("zst_bytes") == zst_size
+    if meta.get("zst_sha256") == zst_sha and meta.get("zst_bytes") == zst_size:
+        return "ok"
+    return "sealed_damaged"
 
 
 def seal_pending(
@@ -420,17 +428,26 @@ def seal_pending(
                 continue
             try:
                 if SEALED in states and SEAL_META in states:
-                    if _verify_existing(raw_dir, fid):
+                    verdict = _verify_existing(raw_dir, fid)
+                    if verdict == "ok":
                         lock_files(fid, raw_dir, owner)
                         fid.closed_path(raw_dir).unlink()
                         fsync_dir(fid.dir(raw_dir))
                         report.repaired.append(f"{fid.rel_sealed()}: removed verified closed copy")
-                    else:
+                        continue
+                    if verdict == "mismatch":
                         report.errors.append(
                             f"{fid.rel_sealed()}: sealed content differs from closed file; both kept"
                         )
-                    continue
-                if SEALED in states:
+                        continue
+                    # The closed file matches seal.json; only the sealed copy is damaged.
+                    fid.sealed_path(raw_dir).unlink()
+                    fid.seal_meta_path(raw_dir).unlink()
+                    fsync_dir(fid.dir(raw_dir))
+                    report.repaired.append(
+                        f"{fid.rel_sealed()}: damaged sealed copy redone from the closed file"
+                    )
+                elif SEALED in states:
                     fid.sealed_path(raw_dir).unlink()
                     fsync_dir(fid.dir(raw_dir))
                     report.repaired.append(f"{fid.rel_sealed()}: unverified sealed copy redone")
