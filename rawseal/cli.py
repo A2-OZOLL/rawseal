@@ -202,6 +202,17 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if args.baseline_days < 1:
         print("error: --baseline-days must be at least 1", file=sys.stderr)
         return 2
+    expected_low = frozenset(args.expect_low_volume or ())
+    if expected_low:
+        if args.min_volume_ratio is None:
+            print("error: --expect-low-volume needs --min-volume-ratio", file=sys.stderr)
+            return 2
+        try:
+            for day in expected_low:
+                validate_day(day)
+        except ValueError as exc:
+            print(f"error: --expect-low-volume: {exc}", file=sys.stderr)
+            return 2
 
     chain_problems: list[str] = []
     file_problems: list[str] = []
@@ -238,6 +249,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
                             baseline_days=args.baseline_days,
                             days=existing_days,
                             cache=volume_cache,
+                            expected_low_days=expected_low,
                         )
                     )
         else:
@@ -486,6 +498,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=7,
         metavar="N",
         help="Number of earlier manifest days used as the baseline for --min-volume-ratio (default: 7)",
+    )
+    p_ver.add_argument(
+        "--expect-low-volume",
+        action="append",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help=(
+            "A day known to be quiet (holiday, short trading session): --min-volume-ratio does not "
+            "compare it and leaves it out of other days' baselines; repeat for more days"
+        ),
     )
     p_ver.add_argument("--json", action="store_true", help="Output verification result as JSON")
     p_ver.set_defaults(func=_cmd_verify)

@@ -115,3 +115,29 @@ def test_shared_day_list_and_cache_give_the_same_result(tmp_path: Path) -> None:
         fast = verify_volume(tmp_path, day, man, min_ratio=0.5, days=days, cache=cache)
         assert plain == fast
     assert set(cache) == set(days[:-1])
+
+
+def test_expected_low_day_is_not_flagged_and_stays_out_of_baselines(tmp_path: Path) -> None:
+    for day in ("2026-01-01", "2026-01-02", "2026-01-03"):
+        _write(tmp_path, day, {"trades": 1000})
+    holiday = _write(tmp_path, "2026-01-04", {"trades": 100})
+    assert verify_volume(tmp_path, "2026-01-04", holiday, min_ratio=0.5) != []
+    expected = {"2026-01-04"}
+    assert verify_volume(tmp_path, "2026-01-04", holiday, min_ratio=0.5, expected_low_days=expected) == []
+    # The next day's baseline skips the holiday and reaches back to ordinary days.
+    nxt = _write(tmp_path, "2026-01-05", {"trades": 400})
+    assert verify_volume(tmp_path, "2026-01-05", nxt, min_ratio=0.5, baseline_days=1) == []
+    probs = verify_volume(
+        tmp_path, "2026-01-05", nxt, min_ratio=0.5, baseline_days=1, expected_low_days=expected
+    )
+    assert probs and "median 1000" in probs[0]
+    with pytest.raises(ValueError):
+        verify_volume(tmp_path, "2026-01-05", nxt, min_ratio=0.5, expected_low_days={"Jan 4"})
+
+
+def test_cli_expect_low_volume_flag(tmp_path: Path) -> None:
+    store = tmp_path
+    assert cli_main(["verify", "--store", str(store), "--expect-low-volume", "2026-01-04"]) == 2
+    assert cli_main([
+        "verify", "--store", str(store), "--min-volume-ratio", "0.5", "--expect-low-volume", "bad-day",
+    ]) == 2
