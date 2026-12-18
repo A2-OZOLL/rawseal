@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -633,6 +634,21 @@ def test_seal_uses_size_of_open_file(
     monkeypatch.setattr(os.path, "getsize", lambda path: size + 1 if path == closed else getsize(path))
     result = seal_file(raw, fid, level=3, window_log=20, clock=clock)
     assert result["content_bytes"] == size
+
+
+def test_oldest_pending_age_uses_day_and_hour(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pending = [
+        SimpleNamespace(day="2026-01-16", hour="00", stream="beta"),
+        SimpleNamespace(day="2026-01-15", hour="23", stream="alpha"),
+        SimpleNamespace(day="2026-01-15", hour="21", stream="zeta"),
+        SimpleNamespace(day="2026-01-15", hour="22", stream="delta"),
+    ]
+    monkeypatch.setattr("rawseal.sealer.pending_hours", lambda raw_dir, streams=None: pending)
+
+    assert oldest_pending_age_ms(tmp_path, T0 + DAY_MS + HOUR_MS) == 3 * HOUR_MS
+    assert oldest_pending_age_ms(tmp_path, T0) == 0
+    pending.clear()
+    assert oldest_pending_age_ms(tmp_path, T0) is None
 
 
 def test_sealer_crash_repair_and_status(tmp_path: Path, clock: FakeClock) -> None:
