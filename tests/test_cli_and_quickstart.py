@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from rawseal import __version__
+from rawseal import RawEvent, __version__, encode
 from rawseal.cli import main as cli_main
 from rawseal.paths import SEALED, list_files
 
@@ -165,3 +165,33 @@ def test_cli_verify_detects_corruption_and_dry_run_manifest(tmp_path: Path) -> N
 
     # Missing required --day / --list returns exit code 2.
     assert cli_main(["manifest", "--store", str(store)]) == 2
+
+
+def test_cli_cat_reports_damaged_line_without_traceback(tmp_path: Path) -> None:
+    store = tmp_path / "damaged-store"
+    hour_file = store / "raw" / "telemetry" / "sensor-01" / "2026-01-15" / "01.jsonl"
+    hour_file.parent.mkdir(parents=True)
+    good = b"".join(
+        encode(
+            RawEvent(
+                seq=seq,
+                t=1_768_438_800_000 + seq,
+                stream="telemetry",
+                key="sensor-01",
+                payload={"i": seq},
+            )
+        )
+        for seq in (1, 2)
+    )
+    hour_file.write_bytes(good + b"not json\n")
+
+    proc = _run_cmd(
+        [sys.executable, "-m", "rawseal", "cat", "--store", str(store), "--day", "2026-01-15"]
+    )
+
+    assert proc.returncode == 1
+    assert len(proc.stdout.splitlines()) == 2
+    assert str(hour_file) in proc.stderr
+    assert "line 3" in proc.stderr
+    assert "not valid JSON" in proc.stderr
+    assert "Traceback" not in proc.stderr
