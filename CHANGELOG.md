@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The CLI prints a one-line error for filesystem failures instead of a traceback. `tail --poll-interval` now requires a finite, positive value.
+
 ## 0.3.0 (2026-12-18)
 
 This release also contains the changes listed for 0.2.1, which was prepared but never published to PyPI. Read the notes on zstd windows and future timestamps before upgrading.
