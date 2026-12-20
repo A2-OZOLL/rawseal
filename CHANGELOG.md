@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- Reject out-of-range compression levels in `rawseal seal` and `seal_compressor()` instead of recording a silently clamped setting.
-
 - The CLI prints a one-line error for filesystem failures instead of a traceback. `tail --poll-interval` now requires a finite, positive value.
 
 ## 0.3.0 (2026-12-18)
